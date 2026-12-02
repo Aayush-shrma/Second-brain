@@ -1,41 +1,7 @@
-# Python Cache
-__pycache__/
-*.py[cod]
-*$py.class
-.pytest_cache/
-.mypy_cache/
-
-# Environments
 .venv/
-venv/
-ENV/
-env/
-ActiveState.venv/
-
-# Local Data and Databases
-# Exclude the generated SQLite databases and Chroma vector index database directories
-data/second_brain.db
-data/chroma/
-data/config.json
-
-# If you want to keep data/ folder structure but ignore its contents:
-# data/*
-# !data/.gitkeep
-
-# Operating System Files
-.DS_Store
-Thumbs.db
-*.lnk
-
-# IDEs and Editors
-.idea/
-.vscode/
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.swp
-
-# Local Developer Scratch / Testing
-scratch/
-test_ocr_image.png
+__pycache__/
+.pytest_cache/
+*.pyc
+.env
+node_modules/
+frontend/dist/
