@@ -44,6 +44,12 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 CREATE INDEX IF NOT EXISTS chunks_file ON chunks(file_id);
 
+-- one CLIP vector per image, for searching photos by what they show
+CREATE TABLE IF NOT EXISTS visuals (
+    file_id   INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    embedding BLOB NOT NULL
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
     text, name, content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2'
 );
