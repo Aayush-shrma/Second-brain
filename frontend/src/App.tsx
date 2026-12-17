@@ -1,8 +1,10 @@
-import { CornerDownLeft, Loader2, Search, Sparkles } from 'lucide-react'
+import { CalendarDays, Copy, CornerDownLeft, ImagePlus, LayoutGrid, Loader2, Search, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, fmtAgo, shortPath } from './api'
-import type { IndexerState, Kind, RecentFile, Result, Source, Status } from './api'
+import type { IndexerState, Kind, RecentFile, Result, Source, Status, Understood } from './api'
 import { AskView } from './components/AskView'
+import { Duplicates } from './components/Duplicates'
+import { Explore } from './components/Explore'
 import type { AskState } from './components/AskView'
 import { KIND_LABEL, KindIcon } from './components/KindIcon'
 import { Preview } from './components/Preview'
@@ -16,7 +18,11 @@ const PERIODS: { label: string; days: number | null }[] = [
   { label: 'Past month', days: 30 },
   { label: 'Past year', days: 365 },
 ]
+const MATCH_LABEL = { keyword: 'matched words', meaning: 'matched meaning', looks: 'matched picture' }
 const EXAMPLES = [
+  'photo of minecraft',
+  'screenshots from last week',
+  'pdf of my sem 5 results',
   'that screenshot with the error message',
   'notes about dynamic programming',
   'how much is my rent deposit?',
@@ -38,6 +44,12 @@ export default function App() {
   const [cursor, setCursor] = useState(0)
   const [ask, setAsk] = useState<AskState | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
+  const [cat, setCat] = useState<{ key: string; label: string } | null>(null)
+  const [pasted, setPasted] = useState<{ blob: Blob; url: string } | null>(null)
+  const [showDups, setShowDups] = useState(false)
+  const [understood, setUnderstood] = useState<Understood | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const filePick = useRef<HTMLInputElement>(null)
 
   const input = useRef<HTMLInputElement>(null)
   const askAbort = useRef<AbortController | null>(null)
@@ -70,17 +82,21 @@ export default function App() {
   useEffect(() => {
     if (mode !== 'search') return
     const query = q.trim()
-    if (!query) {
+    if (!query && !cat && !pasted) {
       setResults(null)
+      setUnderstood(null)
       return
     }
     const ctl = new AbortController()
     const t = setTimeout(() => {
       setSearching(true)
-      api
-        .search(query, kinds, days, ctl.signal)
+      const req = pasted
+        ? api.searchImage(pasted.blob, ctl.signal).then((r) => ({ ...r, understood: null }))
+        : api.search(query, kinds, days, cat?.key ?? null, ctl.signal)
+      req
         .then((r) => {
           setResults(r.results)
+          setUnderstood(r.understood)
           setCursor(0)
         })
         .catch(() => {})
@@ -90,7 +106,23 @@ export default function App() {
       clearTimeout(t)
       ctl.abort()
     }
-  }, [q, kinds, days, mode, indexer?.state === 'idle'])
+  }, [q, kinds, days, mode, cat, pasted, indexer?.state === 'idle'])
+
+  function searchByImage(file: File | Blob | null | undefined) {
+    if (!file || !file.type.startsWith('image/')) return false
+    if (pasted) URL.revokeObjectURL(pasted.url)
+    setPasted({ blob: file, url: URL.createObjectURL(file) })
+    setQ('')
+    setCat(null)
+    setShowDups(false)
+    setMode('search')
+    return true
+  }
+
+  function clearPasted() {
+    if (pasted) URL.revokeObjectURL(pasted.url)
+    setPasted(null)
+  }
 
   function runAsk() {
     const question = q.trim()
@@ -138,11 +170,16 @@ export default function App() {
       } else if (e.key === 'Escape') {
         if (selected !== null) setSelected(null)
         else if (q) setQ('')
+        else {
+          clearPasted()
+          setCat(null)
+          setShowDups(false)
+        }
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selected, q])
+  }, [selected, q, pasted])
 
   function onInputKey(e: React.KeyboardEvent) {
     if (e.key === 'Tab') {
@@ -180,7 +217,26 @@ export default function App() {
     <div className="flex h-full">
       <Sidebar status={status} indexer={indexer} sources={sources} onChanged={refresh} />
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main
+        className="relative flex min-w-0 flex-1 flex-col"
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault()
+            setDragging(true)
+          }
+        }}
+        onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDragging(false)
+          searchByImage(e.dataTransfer.files[0])
+        }}
+      >
+        {dragging && (
+          <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-brand/60 bg-ink-950/85 text-lg text-brand">
+            <ImagePlus className="mr-2" /> Drop a picture to find ones that look like it
+          </div>
+        )}
         <div className="border-b border-ink-800 px-8 pt-6 pb-4">
           <div className="mx-auto max-w-3xl">
             <div className="flex items-center gap-3 rounded-2xl border border-ink-700 bg-ink-900 px-4 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6)] focus-within:border-brand/50">
@@ -193,15 +249,59 @@ export default function App() {
               ) : (
                 <Sparkles size={18} className="shrink-0 text-brand" />
               )}
+              {pasted && mode === 'search' && (
+                <span className="flex shrink-0 items-center gap-1.5 rounded-lg bg-brand/10 py-1 pr-1 pl-1 text-xs text-brand">
+                  <img src={pasted.url} alt="Picture you searched with" className="h-8 w-8 rounded object-cover" />
+                  looks like this
+                  <button onClick={clearPasted} aria-label="Clear picture" className="rounded p-0.5 hover:bg-brand/20">
+                    <X size={12} />
+                  </button>
+                </span>
+              )}
               <input
                 ref={input}
                 autoFocus
                 value={q}
-                onChange={(e) => setQ(e.target.value)}
+                onChange={(e) => {
+                  setQ(e.target.value)
+                  if (e.target.value) clearPasted()
+                }}
                 onKeyDown={onInputKey}
-                placeholder={mode === 'search' ? 'Describe what you are looking for…' : 'Ask a question about your files…'}
+                onPaste={(e) => {
+                  const img = Array.from(e.clipboardData.files).find((f) => f.type.startsWith('image/'))
+                  if (img && searchByImage(img)) e.preventDefault()
+                }}
+                placeholder={
+                  mode === 'search'
+                    ? pasted
+                      ? ''
+                      : 'Describe it, or paste / drop a picture…'
+                    : 'Ask a question about your files…'
+                }
                 className="h-14 w-full bg-transparent text-[17px] outline-none placeholder:text-ink-600"
               />
+              {mode === 'search' && (
+                <>
+                  <button
+                    onClick={() => filePick.current?.click()}
+                    title="Search with a picture"
+                    aria-label="Search with a picture"
+                    className="shrink-0 rounded-lg p-1.5 text-ink-400 hover:bg-ink-800 hover:text-brand"
+                  >
+                    <ImagePlus size={18} />
+                  </button>
+                  <input
+                    ref={filePick}
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      searchByImage(e.target.files?.[0])
+                      e.target.value = ''
+                    }}
+                  />
+                </>
+              )}
               <div className="flex shrink-0 rounded-lg bg-ink-950 p-0.5 text-sm">
                 {(['search', 'ask'] as Mode[]).map((m) => (
                   <button
@@ -220,6 +320,23 @@ export default function App() {
 
             {mode === 'search' ? (
               <div className="mt-3 flex flex-wrap items-center gap-1.5 text-sm">
+                {cat && (
+                  <Chip icon={<LayoutGrid size={12} />} onClear={() => setCat(null)}>
+                    {cat.label}
+                  </Chip>
+                )}
+                {showDups && (
+                  <Chip icon={<Copy size={12} />} onClear={() => setShowDups(false)}>
+                    Near-duplicates
+                  </Chip>
+                )}
+                {understood?.when && <Chip icon={<CalendarDays size={12} />}>{understood.when}</Chip>}
+                {understood?.kind && !kinds.length && (
+                  <Chip icon={<Sparkles size={12} />}>{KIND_LABEL[understood.kind]} first</Chip>
+                )}
+                {(cat || showDups || understood?.when || (understood?.kind && !kinds.length)) && (
+                  <span className="mx-1 h-4 w-px bg-ink-700" />
+                )}
                 {KINDS.map((k) => {
                   const on = kinds.includes(k)
                   return (
@@ -266,13 +383,38 @@ export default function App() {
               <Hints onPick={(t) => setQ(t)} />
             )
           ) : results === null ? (
-            <Recent files={recent} onPick={setSelected} onExample={setQ} />
+            showDups ? (
+              <Duplicates onPick={setSelected} />
+            ) : (
+              <Recent files={recent} onPick={setSelected} onExample={setQ}>
+                <Explore
+                  refreshKey={`${status?.files}-${status?.visual?.pictures}`}
+                  onCategory={(key, label) => {
+                    setCat({ key, label })
+                    clearPasted()
+                  }}
+                  onDuplicates={() => setShowDups(true)}
+                />
+              </Recent>
+            )
           ) : results.length === 0 ? (
             <p className="mx-auto max-w-3xl px-8 py-10 text-ink-400">
               {noFolders
                 ? 'No folders added yet, so there is nothing to search. Add a folder on the left first.'
-                : `Nothing matches “${q}”. Try describing it differently, or press Tab to ask instead.`}
+                : pasted
+                  ? 'No pictures look like that one yet. Picture search fills in as your images are indexed.'
+                  : `Nothing matches${q ? ` “${q}”` : ''}. Try describing it differently, or press Tab to ask instead.`}
             </p>
+          ) : understood?.kind === 'image' ||
+            results.filter((r) => r.kind === 'image').length >= results.length * 0.6 ? (
+            <PhotoGrid
+              results={results}
+              cursor={cursor}
+              onPick={(i) => {
+                setCursor(i)
+                setSelected(results[i].file_id)
+              }}
+            />
           ) : (
             <ul className="mx-auto max-w-3xl px-6 py-4">
               {results.map((r, i) => (
@@ -289,7 +431,7 @@ export default function App() {
                   >
                     {r.kind === 'image' ? (
                       <img
-                        src={api.rawUrl(r.file_id)}
+                        src={api.thumbUrl(r.file_id)}
                         alt=""
                         loading="lazy"
                         className="h-12 w-12 shrink-0 rounded-lg border border-ink-800 object-cover"
@@ -315,10 +457,10 @@ export default function App() {
                           <span
                             key={m}
                             className={`rounded px-1.5 py-px text-[10px] font-medium tracking-wide uppercase ${
-                              m === 'meaning' ? 'bg-brand/10 text-brand' : 'bg-ink-800 text-ink-400'
+                              m === 'keyword' ? 'bg-ink-800 text-ink-400' : 'bg-brand/10 text-brand'
                             }`}
                           >
-                            {m === 'meaning' ? 'matched meaning' : 'matched words'}
+                            {MATCH_LABEL[m]}
                           </span>
                         ))}
                       </div>
@@ -340,6 +482,61 @@ export default function App() {
         />
       )}
     </div>
+  )
+}
+
+function Chip({ icon, children, onClear }: { icon: React.ReactNode; children: React.ReactNode; onClear?: () => void }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-brand/10 px-2.5 py-1 text-brand">
+      {icon}
+      {children}
+      {onClear && (
+        <button onClick={onClear} aria-label="Remove filter" className="-mr-1 rounded-full p-0.5 hover:bg-brand/20">
+          <X size={12} />
+        </button>
+      )}
+    </span>
+  )
+}
+
+/** Picture-heavy results as a gallery instead of a list. */
+function PhotoGrid({ results, cursor, onPick }: { results: Result[]; cursor: number; onPick: (i: number) => void }) {
+  return (
+    <ul className="mx-auto grid max-w-6xl grid-cols-2 gap-2 px-6 py-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+      {results.map((r, i) => (
+        <li key={r.file_id} id={`r-${i}`}>
+          <button
+            onClick={() => onPick(i)}
+            onDoubleClick={() => api.open(r.file_id)}
+            className={`group relative block aspect-[4/3] w-full overflow-hidden rounded-xl border bg-ink-900 ${
+              i === cursor ? 'border-brand/70 ring-2 ring-brand/30' : 'border-ink-800 hover:border-ink-600'
+            }`}
+          >
+            {r.kind === 'image' ? (
+              <img
+                src={api.thumbUrl(r.file_id)}
+                alt={r.name}
+                loading="lazy"
+                className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+              />
+            ) : (
+              <span className="flex h-full items-center justify-center">
+                <KindIcon kind={r.kind} />
+              </span>
+            )}
+            <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-2.5 pt-6 pb-2 text-left opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+              <span className="block truncate text-xs font-medium text-white">{r.name}</span>
+              <span className="block text-[11px] text-white/70">{fmtAgo(r.mtime)}</span>
+            </span>
+            {r.matched_by.includes('looks') && !results.every((x) => x.matched_by.includes('looks')) && (
+              <span className="absolute top-2 left-2 rounded bg-black/60 px-1.5 py-px text-[10px] font-medium tracking-wide text-brand uppercase backdrop-blur">
+                looks like it
+              </span>
+            )}
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -380,13 +577,15 @@ function Recent({
   files,
   onPick,
   onExample,
+  children,
 }: {
   files: RecentFile[]
   onPick: (id: number) => void
   onExample: (t: string) => void
+  children?: React.ReactNode
 }) {
   return (
-    <div className="mx-auto max-w-3xl px-8 py-6">
+    <div className="mx-auto max-w-5xl px-8 py-6">
       <div className="mb-6 flex flex-wrap items-center gap-2 text-sm">
         <span className="text-ink-400">Try:</span>
         {EXAMPLES.map((t) => (
@@ -399,6 +598,7 @@ function Recent({
           </button>
         ))}
       </div>
+      {children}
       {files.length > 0 && (
         <>
           <h3 className="mb-2 text-[11px] font-medium tracking-wider text-ink-400 uppercase">Recently changed</h3>
@@ -409,7 +609,11 @@ function Recent({
                   onClick={() => onPick(f.file_id)}
                   className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-ink-900"
                 >
-                  <KindIcon kind={f.kind} size="sm" />
+                  {f.kind === 'image' ? (
+                    <img src={api.thumbUrl(f.file_id)} alt="" loading="lazy" className="h-7 w-7 rounded-md object-cover" />
+                  ) : (
+                    <KindIcon kind={f.kind} size="sm" />
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{f.name}</span>
                     <span className="block truncate text-xs text-ink-600">

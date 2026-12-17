@@ -11,7 +11,33 @@ export interface Result {
   page: number | null
   snippet: string
   score: number
-  matched_by: ('keyword' | 'meaning')[]
+  matched_by: ('keyword' | 'meaning' | 'looks')[]
+}
+
+export interface Understood {
+  query: string
+  when: string | null
+  kind: Kind | null
+}
+
+export interface Category {
+  key: string
+  label: string
+  count: number
+  covers: number[]
+}
+
+export interface Explore {
+  categories: Category[]
+  duplicates: { groups: number; files: number; bytes: number }
+}
+
+export interface DupFile {
+  id: number
+  name: string
+  path: string
+  size: number
+  mtime: number
 }
 
 export interface RecentFile {
@@ -49,6 +75,7 @@ export interface Status {
   by_kind: Partial<Record<Kind, number>>
   indexer: IndexerState
   embeddings: { enabled: boolean; loaded: boolean; error: string | null }
+  visual?: { enabled: boolean; loaded: boolean; error: string | null; pictures: number }
   llm: { name: 'xai' | 'groq' | 'ollama' | null; model: string | null }
 }
 
@@ -116,12 +143,18 @@ export const api = {
     }).then(json<{ name: string; model: string }>),
   clearKey: () => fetch('/api/llm/key', { method: 'DELETE' }).then(json),
   rescan: (id: number) => fetch(`/api/sources/${id}/rescan`, { method: 'POST' }).then(json),
-  search: (q: string, kinds: Kind[], days: number | null, signal?: AbortSignal) => {
-    const p = new URLSearchParams({ q })
+  search: (q: string, kinds: Kind[], days: number | null, cat: string | null, signal?: AbortSignal) => {
+    const p = new URLSearchParams({ q, limit: '60' })
     kinds.forEach((k) => p.append('kind', k))
     if (days) p.set('days', String(days))
-    return fetch(`/api/search?${p}`, { signal }).then(json<{ q: string; results: Result[] }>)
+    if (cat) p.set('cat', cat)
+    return fetch(`/api/search?${p}`, { signal }).then(json<{ q: string; understood: Understood; results: Result[] }>)
   },
+  searchImage: (img: Blob, signal?: AbortSignal) =>
+    fetch('/api/search/image', { method: 'POST', body: img, signal }).then(json<{ results: Result[] }>),
+  explore: () => fetch('/api/explore').then(json<Explore>),
+  duplicates: () => fetch('/api/duplicates').then(json<DupFile[][]>),
+  thumbUrl: (id: number) => `/api/files/${id}/thumb`,
   recent: () => fetch('/api/files/recent').then(json<RecentFile[]>),
   file: (id: number) => fetch(`/api/files/${id}`).then(json<FileDetail>),
   similar: (id: number) => fetch(`/api/files/${id}/similar`).then(json<Similar[]>),

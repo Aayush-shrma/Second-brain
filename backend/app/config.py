@@ -17,8 +17,14 @@ class Settings(BaseSettings):
     embed_model: str = "BAAI/bge-small-en-v1.5"
     embeddings: bool = True
 
-    # OCR for screenshots and photos (RapidOCR, runs locally).
+    # OCR for screenshots, photos and scanned PDF pages (RapidOCR, runs locally).
     ocr: bool = True
+    ocr_pdf_pages: int = 40  # scanned pages OCR'd per PDF; OCR is ~1 s a page
+
+    # Search photos by what they show (CLIP, runs locally, ~350 MB download on first use).
+    visual: bool = True
+    clip_text_model: str = "Qdrant/clip-ViT-B-32-text"
+    clip_image_model: str = "Qdrant/clip-ViT-B-32-vision"
 
     # Answer generation: xAI (Grok) or Groq if a key is set, otherwise Ollama if it is running.
     xai_api_key: str = ""

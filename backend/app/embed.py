@@ -60,12 +60,24 @@ def embed_query(text: str) -> np.ndarray | None:
     return _normalize(np.array(list(m.query_embed([text]))))[0]
 
 
+_indexes: list["VectorIndex"] = []
+
+
+def mark_dirty() -> None:
+    """Files changed: every vector index reloads on its next search."""
+    for i in _indexes:
+        i.mark_dirty()
+
+
 class VectorIndex:
     """All chunk embeddings in one matrix. Rebuilt lazily after the indexer changes anything."""
 
-    def __init__(self) -> None:
+    def __init__(self, sql: str = "SELECT id, embedding FROM chunks WHERE embedding IS NOT NULL") -> None:
+        self._sql = sql
+        _indexes.append(self)
         self._lock = threading.Lock()
         self._dirty = True
+        self.version = 0  # bumps on every reload, so derived caches know when to refresh
         self._ids = np.empty(0, dtype=np.int64)
         self._mat = np.empty((0, 0), dtype=np.float32)
 
@@ -73,7 +85,7 @@ class VectorIndex:
         self._dirty = True
 
     def _load(self) -> None:
-        rows = db.conn().execute("SELECT id, embedding FROM chunks WHERE embedding IS NOT NULL").fetchall()
+        rows = db.conn().execute(self._sql).fetchall()
         if rows:
             self._ids = np.array([r[0] for r in rows], dtype=np.int64)
             self._mat = np.vstack([np.frombuffer(r[1], dtype=np.float32) for r in rows])
@@ -81,12 +93,17 @@ class VectorIndex:
             self._ids = np.empty(0, dtype=np.int64)
             self._mat = np.empty((0, 0), dtype=np.float32)
         self._dirty = False
+        self.version += 1
 
-    def search(self, q: np.ndarray, k: int, allowed: set[int] | None = None) -> list[tuple[int, float]]:
+    def matrix(self) -> tuple[np.ndarray, np.ndarray]:
+        """(ids, vectors), reloaded first if anything changed."""
         with self._lock:
             if self._dirty:
                 self._load()
-            ids, mat = self._ids, self._mat
+            return self._ids, self._mat
+
+    def search(self, q: np.ndarray, k: int, allowed: set[int] | None = None) -> list[tuple[int, float]]:
+        ids, mat = self.matrix()
         if not len(ids):
             return []
         scores = mat @ q

@@ -15,8 +15,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ask, db, embed, indexer
-from .search import file_row, search
+from . import ask, db, embed, indexer, vision
+from .search import by_picture, file_row, search, understand
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -50,6 +50,7 @@ async def status():
         "chunks": c.execute("SELECT COUNT(*) FROM chunks").fetchone()[0],
         "indexer": indexer.progress.snapshot(),
         "embeddings": embed.status(),
+        "visual": vision.status() | {"pictures": c.execute("SELECT COUNT(*) FROM visuals").fetchone()[0]},
         "llm": await ask.provider(),
     }
 
@@ -147,7 +148,7 @@ def remove_source(source_id: int):
         for (fid,) in w.execute("SELECT id FROM files WHERE source_id = ?", (source_id,)).fetchall():
             db.delete_file(w, fid)
         w.execute("DELETE FROM sources WHERE id = ?", (source_id,))
-    embed.index.mark_dirty()
+    embed.mark_dirty()
     return {"ok": True}
 
 
@@ -163,9 +164,64 @@ def rescan(source_id: int):
 # ---------- search & ask ----------
 
 @app.get("/api/search")
-def do_search(q: str = Query(min_length=1, max_length=500), kind: list[str] = Query(default=[]),
-              days: int | None = None, limit: int = 20):
-    return {"q": q, "results": search(q, limit=min(limit, 50), kinds=kind or None, days=days)}
+def do_search(q: str = Query(default="", max_length=500), kind: list[str] = Query(default=[]),
+              days: int | None = None, cat: str | None = None, limit: int = 20):
+    if not q.strip() and not cat:
+        raise HTTPException(422, "Type something or pick a category")
+    return {"q": q, "understood": understand(q),
+            "results": search(q, limit=min(limit, 120), kinds=kind or None, days=days, category=cat)}
+
+
+MAX_UPLOAD = 15 * 1024 * 1024
+
+
+@app.post("/api/search/image")
+async def search_by_image(request: Request):
+    """Paste or drop a picture: find pictures that look like it. Body is the raw image bytes."""
+    data = await request.body()
+    if not data or len(data) > MAX_UPLOAD:
+        raise HTTPException(400, "Send one image up to 15 MB")
+    try:
+        v = await asyncio.get_running_loop().run_in_executor(None, vision.embed_upload, data)
+    except Exception:
+        raise HTTPException(400, "That does not look like an image")
+    if v is None:
+        raise HTTPException(503, "Picture search is off or its model did not load")
+    return {"results": by_picture(v)}
+
+
+@app.get("/api/explore")
+def explore():
+    """Your pictures, sorted by what they show, plus how much space duplicates waste."""
+    cats = vision.categories()
+    out = [{"key": k, "label": label, "count": len(cats[k]), "covers": [fid for fid, _ in cats[k][:4]]}
+           for k, label, _ in vision.CATEGORIES if cats.get(k)]
+    groups = vision.duplicates()
+    sizes = _sizes([fid for g in groups for fid in g])
+    wasted = sum(sum(sorted((sizes.get(f, 0) for f in g), reverse=True)[1:]) for g in groups)
+    return {"categories": sorted(out, key=lambda c: -c["count"]),
+            "duplicates": {"groups": len(groups), "files": sum(len(g) for g in groups), "bytes": wasted}}
+
+
+def _sizes(ids: list[int]) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for i in range(0, len(ids), 900):
+        part = ids[i:i + 900]
+        out |= {r[0]: r[1] for r in db.conn().execute(
+            f"SELECT id, size FROM files WHERE id IN ({','.join('?' * len(part))})", part)}
+    return out
+
+
+@app.get("/api/duplicates")
+def duplicates(limit: int = 60):
+    out = []
+    for g in vision.duplicates()[:limit]:
+        rows = [file_row(fid) for fid in g]
+        files = sorted((dict(id=r["id"], name=r["name"], path=r["path"], size=r["size"], mtime=r["mtime"])
+                        for r in rows if r is not None), key=lambda f: f["mtime"])
+        if len(files) > 1:
+            out.append(files)
+    return out
 
 
 class AskIn(BaseModel):
@@ -212,13 +268,16 @@ def file_detail(file_id: int):
             text.append(f"\n— page {c['page']} —\n")
             last_page = c["page"]
         text.append(c["text"])
-    return dict(f) | {"text": "\n\n".join(text)[:60000]}
+    return dict(f) | {"file_id": f["id"], "text": "\n\n".join(text)[:60000]}
 
 
 @app.get("/api/files/{file_id}/similar")
 def similar(file_id: int, limit: int = 6):
     import numpy as np
 
+    pic = vision.vector_of(file_id)
+    if pic is not None:  # a picture: show pictures that look like it
+        return [r for r in by_picture(pic, limit=12, exclude=file_id) if r["score"] >= vision.SIMILAR]
     rows = db.conn().execute("SELECT embedding FROM chunks WHERE file_id = ? AND embedding IS NOT NULL",
                              (file_id,)).fetchall()
     if not rows:
@@ -248,6 +307,16 @@ def raw(file_id: int):
     if f is None or not Path(f["path"]).is_file():
         raise HTTPException(404)
     return FileResponse(f["path"])
+
+
+@app.get("/api/files/{file_id}/thumb")
+def thumb(file_id: int):
+    """Small cached JPEG for grids, so a page of 60 screenshots does not pull 60 full PNGs."""
+    f = file_row(file_id)
+    if f is None or f["kind"] != "image" or not Path(f["path"]).is_file():
+        raise HTTPException(404)
+    out = vision.thumbnail(file_id, Path(f["path"]), f["mtime"])
+    return FileResponse(out, headers={"Cache-Control": "max-age=86400"})
 
 
 @app.post("/api/files/{file_id}/open")

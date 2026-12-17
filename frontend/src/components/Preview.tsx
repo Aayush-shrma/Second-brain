@@ -78,6 +78,23 @@ export function Preview({ fileId, highlight, onClose, onPick }: Props) {
         {file?.kind === 'image' && (
           <img src={api.rawUrl(file.file_id)} alt={file.name} className="mb-4 w-full rounded-lg border border-ink-800" />
         )}
+        {file?.kind === 'image' && similar.length > 0 && (
+          <div className="mb-4">
+            <h4 className="mb-2 text-[11px] font-medium tracking-wider text-ink-400 uppercase">Looks similar</h4>
+            <div className="grid grid-cols-4 gap-1.5">
+              {similar.map((s) => (
+                <button key={s.file_id} onClick={() => onPick(s.file_id)} title={s.name} aria-label={`Open ${s.name}`}>
+                  <img
+                    src={api.thumbUrl(s.file_id)}
+                    alt=""
+                    loading="lazy"
+                    className="aspect-square w-full rounded-md border border-ink-800 object-cover hover:border-brand/50"
+                  />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {file?.error && <p className="mb-3 rounded-lg bg-amber-400/10 px-3 py-2 text-sm text-amber-200">Could not read this file: {file.error}</p>}
         {file && (
           <>
@@ -90,7 +107,7 @@ export function Preview({ fileId, highlight, onClose, onPick }: Props) {
         )}
       </div>
 
-      {similar.length > 0 && (
+      {similar.length > 0 && file?.kind !== 'image' && (
         <div className="border-t border-ink-800 px-5 py-3">
           <h4 className="mb-2 text-[11px] font-medium tracking-wider text-ink-400 uppercase">Related files</h4>
           <ul className="space-y-0.5">

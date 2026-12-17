@@ -61,7 +61,7 @@ def _pdf(path: Path) -> list[tuple[int | None, str]]:
     from pypdf import PdfReader
 
     reader = PdfReader(path)
-    pages = []
+    pages, scanned = [], []
     for i, page in enumerate(reader.pages, start=1):
         try:
             text = page.extract_text() or ""
@@ -69,7 +69,33 @@ def _pdf(path: Path) -> list[tuple[int | None, str]]:
             text = ""
         if text.strip():
             pages.append((i, text))
+        else:
+            scanned.append(i)
+    if scanned and settings.ocr:
+        pages += _ocr_pdf_pages(path, scanned[: settings.ocr_pdf_pages])
+        pages.sort(key=lambda p: p[0])
     return pages
+
+
+def _ocr_pdf_pages(path: Path, page_numbers: list[int]) -> list[tuple[int | None, str]]:
+    """Scanned PDFs (mark sheets, receipts, phone scans) have no text layer: render and OCR them."""
+    import pypdfium2 as pdfium
+
+    out = []
+    doc = pdfium.PdfDocument(str(path))
+    try:
+        for n in page_numbers:
+            try:
+                img = doc[n - 1].render(scale=2).to_numpy()  # ~144 dpi, enough for printed text
+                text = _ocr(img)
+            except Exception as e:
+                log.info("OCR failed on %s page %d: %s", path, n, e)
+                continue
+            if text.strip():
+                out.append((n, text))
+    finally:
+        doc.close()
+    return out
 
 
 def _docx(path: Path) -> str:
@@ -86,13 +112,14 @@ def _docx(path: Path) -> str:
 _ocr_engine = None
 
 
-def _ocr(path: Path) -> str:
+def _ocr(img) -> str:
+    """OCR an image file path or a numpy RGB array."""
     global _ocr_engine
     if _ocr_engine is None:
         from rapidocr_onnxruntime import RapidOCR
 
         _ocr_engine = RapidOCR()
-    result, _ = _ocr_engine(str(path))
+    result, _ = _ocr_engine(str(img) if isinstance(img, Path) else img)
     if not result:
         return ""
     # result rows: [box, text, score]; sort top-to-bottom, then left-to-right

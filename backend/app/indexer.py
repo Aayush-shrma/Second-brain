@@ -10,7 +10,7 @@ from pathlib import Path
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
-from . import db, embed
+from . import db, embed, vision
 from .config import settings
 from .extract import SUPPORTED, chunk, extract, kind_of, should_skip
 
@@ -91,6 +91,9 @@ def index_file(path: Path) -> str:
     row = c.execute("SELECT id, size, mtime, status FROM files WHERE path = ?", (str(path),)).fetchone()
     unchanged = row and row["size"] == st.st_size and abs(row["mtime"] - st.st_mtime) < 1e-3
     if unchanged and row["status"] != "error":  # failed files get another try on every scan
+        # images indexed before visual search existed get their picture vector now
+        if kind_of(path.suffix) == "image" and settings.visual and not vision.has(row["id"]):
+            vision.store(row["id"], path)
         return "skipped"
 
     ext = path.suffix.lower()
@@ -113,6 +116,7 @@ def index_file(path: Path) -> str:
     with db.write() as w:
         if row:
             db.delete_file_chunks(w, row["id"])
+            w.execute("DELETE FROM visuals WHERE file_id = ?", (row["id"],))  # re-made below if still an image
             w.execute(
                 "UPDATE files SET source_id=?, path=?, name=?, ext=?, kind=?, size=?, mtime=?, "
                 "indexed_at=?, status=?, error=? WHERE id=?",
@@ -138,7 +142,9 @@ def index_file(path: Path) -> str:
             )
             w.execute("INSERT INTO chunks_fts (rowid, text, name) VALUES (?,?,?)",
                       (cur.lastrowid, text, f"{path.name} {stem}"))
-    embed.index.mark_dirty()
+    embed.mark_dirty()
+    if kind_of(ext) == "image" and settings.visual and status != "error":
+        vision.store(file_id, path)
     return "indexed" if status == "ok" else status
 
 
@@ -154,7 +160,7 @@ def remove_path(path: Path) -> None:
         for r in rows:
             db.delete_file(w, r["id"])
     if rows:
-        embed.index.mark_dirty()
+        embed.mark_dirty()
 
 
 def scan_source(root: Path) -> None:
@@ -176,7 +182,7 @@ def scan_source(root: Path) -> None:
             with db.write() as w:
                 for r in stale:
                     db.delete_file(w, r["id"])
-            embed.index.mark_dirty()
+            embed.mark_dirty()
 
 
 def _worker() -> None:
@@ -249,8 +255,34 @@ class Watcher:
 watcher = Watcher()
 
 
+def _backfill_visuals() -> None:
+    """Picture vectors and thumbnails take a fraction of a second each, while OCR takes seconds, so
+    pictures already indexed get them here instead of waiting behind the OCR queue."""
+    if not settings.visual:
+        return
+    rows = db.conn().execute(
+        "SELECT f.id, f.path, f.mtime, v.file_id IS NOT NULL has_vec FROM files f "
+        "LEFT JOIN visuals v ON v.file_id = f.id "
+        "WHERE f.kind = 'image' AND f.status != 'error' ORDER BY f.mtime DESC").fetchall()
+    for r in rows:
+        p = Path(r["path"])
+        if not p.is_file():
+            continue
+        if r["has_vec"]:
+            try:
+                vision.thumbnail(r["id"], p, r["mtime"])
+            except Exception:
+                pass  # an unreadable picture just shows without a thumbnail
+        elif not vision.store(r["id"], p) and vision.status()["error"]:
+            return  # model unavailable: stop instead of failing on every picture
+    # warm the Explore page so its first open is instant
+    vision.categories()
+    vision.duplicates()
+
+
 def start() -> None:
     threading.Thread(target=_worker, name="indexer", daemon=True).start()
+    threading.Thread(target=_backfill_visuals, name="visuals", daemon=True).start()
     watcher.start()
     for row in db.conn().execute("SELECT path FROM sources"):
         watcher.add(row["path"])
