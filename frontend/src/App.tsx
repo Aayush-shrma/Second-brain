@@ -1,4 +1,23 @@
-import { CalendarDays, Copy, CornerDownLeft, ImagePlus, LayoutGrid, Loader2, Search, Sparkles, X } from 'lucide-react'
+import {
+  Bug,
+  CalendarDays,
+  Clock,
+  Copy,
+  FileText,
+  FolderPlus,
+  Gamepad2,
+  ImagePlus,
+  LayoutGrid,
+  Loader2,
+  MessageCircleQuestion,
+  NotebookText,
+  Search,
+  SearchX,
+  ShieldCheck,
+  Sparkles,
+  Wallet,
+  X,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, fmtAgo, shortPath } from './api'
 import type { IndexerState, Kind, RecentFile, Result, Source, Status, Understood } from './api'
@@ -6,8 +25,9 @@ import { AskView } from './components/AskView'
 import { Duplicates } from './components/Duplicates'
 import { Explore } from './components/Explore'
 import type { AskState } from './components/AskView'
-import { KIND_LABEL, KindIcon } from './components/KindIcon'
+import { KIND_LABEL, KIND_STYLE, KindIcon } from './components/KindIcon'
 import { Preview } from './components/Preview'
+import { SectionHead } from './components/SectionHead'
 import { Sidebar } from './components/Sidebar'
 
 type Mode = 'search' | 'ask'
@@ -19,14 +39,15 @@ const PERIODS: { label: string; days: number | null }[] = [
   { label: 'Past year', days: 365 },
 ]
 const MATCH_LABEL = { keyword: 'matched words', meaning: 'matched meaning', looks: 'matched picture' }
+const MATCH_DOT = { keyword: 'bg-ink-400', meaning: 'bg-brand', looks: 'bg-brand-2' }
 const EXAMPLES = [
-  'photo of minecraft',
-  'screenshots from last week',
-  'pdf of my sem 5 results',
-  'that screenshot with the error message',
-  'notes about dynamic programming',
-  'how much is my rent deposit?',
-  'resume',
+  { text: 'photo of minecraft', Icon: Gamepad2, tint: 'bg-emerald-400/10 text-emerald-300' },
+  { text: 'screenshots from last week', Icon: CalendarDays, tint: 'bg-sky-400/10 text-sky-300' },
+  { text: 'pdf of my sem 5 results', Icon: FileText, tint: 'bg-rose-400/10 text-rose-300' },
+  { text: 'that screenshot with the error message', Icon: Bug, tint: 'bg-amber-400/10 text-amber-300' },
+  { text: 'notes about dynamic programming', Icon: NotebookText, tint: 'bg-violet-400/10 text-violet-300' },
+  { text: 'how much is my rent deposit?', Icon: Wallet, tint: 'bg-teal-400/10 text-teal-300' },
+  { text: 'resume', Icon: FileText, tint: 'bg-indigo-400/10 text-indigo-300' },
 ]
 
 export default function App() {
@@ -213,12 +234,14 @@ export default function App() {
   // the welcome screen only stands in for the idle state; it must never hide a search or an answer
   const empty = noFolders && (mode === 'search' ? results === null : ask === null)
 
+  const home = mode === 'search' && results === null && !showDups && !pasted && !cat && !empty
+
   return (
     <div className="flex h-full">
       <Sidebar status={status} indexer={indexer} sources={sources} onChanged={refresh} />
 
       <main
-        className="relative flex min-w-0 flex-1 flex-col"
+        className="relative isolate flex min-w-0 flex-1 flex-col"
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) {
             e.preventDefault()
@@ -232,29 +255,44 @@ export default function App() {
           searchByImage(e.dataTransfer.files[0])
         }}
       >
+        <div className="aurora pointer-events-none absolute inset-x-0 top-0 -z-10 h-[28rem]" />
         {dragging && (
-          <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-brand/60 bg-ink-950/85 text-lg text-brand">
-            <ImagePlus className="mr-2" /> Drop a picture to find ones that look like it
+          <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-brand/60 bg-ink-950/85 text-lg text-ink-100 backdrop-blur-sm">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand/15 text-brand">
+              <ImagePlus size={26} />
+            </span>
+            Drop a picture to find ones that look like it
           </div>
         )}
-        <div className="border-b border-ink-800 px-8 pt-6 pb-4">
+
+        <header
+          className={`px-8 transition-[padding] duration-500 ${
+            home ? 'pt-[12vh] pb-8' : 'border-b border-ink-800/70 bg-ink-950/60 pt-5 pb-4 backdrop-blur-xl'
+          }`}
+        >
           <div className="mx-auto max-w-3xl">
-            <div className="flex items-center gap-3 rounded-2xl border border-ink-700 bg-ink-900 px-4 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6)] focus-within:border-brand/50">
+            {home && <Greeting status={status} />}
+
+            <div
+              className={`flex items-center gap-3 rounded-2xl border border-ink-700 bg-ink-900/90 px-4 transition focus-within:border-brand/50 focus-within:ring-4 focus-within:ring-brand/10 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] backdrop-blur ${
+                home ? 'h-16' : 'h-14'
+              }`}
+            >
               {mode === 'search' ? (
                 searching ? (
-                  <Loader2 size={18} className="shrink-0 animate-spin text-ink-400" />
+                  <Loader2 size={19} className="shrink-0 animate-spin text-brand" />
                 ) : (
-                  <Search size={18} className="shrink-0 text-ink-400" />
+                  <Search size={19} className="shrink-0 text-ink-400" />
                 )
               ) : (
-                <Sparkles size={18} className="shrink-0 text-brand" />
+                <Sparkles size={19} className="shrink-0 text-brand-2" />
               )}
               {pasted && mode === 'search' && (
-                <span className="flex shrink-0 items-center gap-1.5 rounded-lg bg-brand/10 py-1 pr-1 pl-1 text-xs text-brand">
-                  <img src={pasted.url} alt="Picture you searched with" className="h-8 w-8 rounded object-cover" />
+                <span className="flex shrink-0 animate-rise items-center gap-2 rounded-xl bg-brand/10 py-1 pr-1.5 pl-1 text-xs text-brand ring-1 ring-brand/25">
+                  <img src={pasted.url} alt="Picture you searched with" className="h-9 w-9 rounded-lg object-cover" />
                   looks like this
-                  <button onClick={clearPasted} aria-label="Clear picture" className="rounded p-0.5 hover:bg-brand/20">
-                    <X size={12} />
+                  <button onClick={clearPasted} aria-label="Clear picture" className="rounded-md p-0.5 hover:bg-brand/20">
+                    <X size={13} />
                   </button>
                 </span>
               )}
@@ -278,7 +316,7 @@ export default function App() {
                       : 'Describe it, or paste / drop a picture…'
                     : 'Ask a question about your files…'
                 }
-                className="h-14 w-full bg-transparent text-[17px] outline-none placeholder:text-ink-600"
+                className={`h-full w-full bg-transparent outline-none placeholder:text-ink-600 ${home ? 'text-lg' : 'text-[16px]'}`}
               />
               {mode === 'search' && (
                 <>
@@ -286,7 +324,7 @@ export default function App() {
                     onClick={() => filePick.current?.click()}
                     title="Search with a picture"
                     aria-label="Search with a picture"
-                    className="shrink-0 rounded-lg p-1.5 text-ink-400 hover:bg-ink-800 hover:text-brand"
+                    className="shrink-0 rounded-lg p-2 text-ink-400 transition hover:bg-ink-800 hover:text-brand"
                   >
                     <ImagePlus size={18} />
                   </button>
@@ -302,7 +340,7 @@ export default function App() {
                   />
                 </>
               )}
-              <div className="flex shrink-0 rounded-lg bg-ink-950 p-0.5 text-sm">
+              <div className="flex shrink-0 rounded-xl bg-ink-950/80 p-1 text-sm ring-1 ring-ink-800">
                 {(['search', 'ask'] as Mode[]).map((m) => (
                   <button
                     key={m}
@@ -310,7 +348,9 @@ export default function App() {
                       setMode(m)
                       input.current?.focus()
                     }}
-                    className={`rounded-md px-3 py-1 capitalize ${mode === m ? 'bg-ink-700 text-ink-100' : 'text-ink-400 hover:text-ink-100'}`}
+                    className={`rounded-lg px-3 py-1 font-medium capitalize transition ${
+                      mode === m ? 'bg-ink-100 text-ink-950 shadow' : 'text-ink-400 hover:text-ink-100'
+                    }`}
                   >
                     {m}
                   </button>
@@ -319,7 +359,7 @@ export default function App() {
             </div>
 
             {mode === 'search' ? (
-              <div className="mt-3 flex flex-wrap items-center gap-1.5 text-sm">
+              <div className={`mt-3 flex flex-wrap items-center gap-1.5 text-[13px] ${home ? 'justify-center' : ''}`}>
                 {cat && (
                   <Chip icon={<LayoutGrid size={12} />} onClear={() => setCat(null)}>
                     {cat.label}
@@ -339,39 +379,53 @@ export default function App() {
                 )}
                 {KINDS.map((k) => {
                   const on = kinds.includes(k)
+                  const { Icon } = KIND_STYLE[k]
                   return (
                     <button
                       key={k}
                       onClick={() => setKinds((ks) => (on ? ks.filter((x) => x !== k) : [...ks, k]))}
-                      className={`rounded-full border px-3 py-1 ${on ? 'border-brand/60 bg-brand/10 text-brand' : 'border-ink-700 text-ink-300 hover:border-ink-600'}`}
+                      aria-pressed={on}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 transition ${
+                        on
+                          ? 'border-brand/50 bg-brand/10 text-brand'
+                          : 'border-ink-800 bg-ink-900/60 text-ink-300 hover:border-ink-600 hover:text-ink-100'
+                      }`}
                     >
+                      <Icon size={13} strokeWidth={1.9} />
                       {KIND_LABEL[k]}
                     </button>
                   )
                 })}
                 <span className="mx-1 h-4 w-px bg-ink-700" />
-                <select
-                  value={days ?? ''}
-                  onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)}
-                  className="rounded-full border border-ink-700 bg-ink-950 px-3 py-1 text-ink-300 outline-none"
-                >
-                  {PERIODS.map((p) => (
-                    <option key={p.label} value={p.days ?? ''}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-                <span className="ml-auto hidden text-xs text-ink-600 lg:inline">
-                  ↑↓ move · Enter preview · Ctrl+Enter open · Tab ask
-                </span>
+                <label className="relative inline-flex items-center">
+                  <CalendarDays size={13} className="pointer-events-none absolute left-3 text-ink-400" />
+                  <select
+                    value={days ?? ''}
+                    onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)}
+                    aria-label="Time range"
+                    className="appearance-none rounded-full border border-ink-800 bg-ink-900/60 py-1 pr-3 pl-8 text-ink-300 outline-none hover:border-ink-600"
+                  >
+                    {PERIODS.map((p) => (
+                      <option key={p.label} value={p.days ?? ''}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!home && (
+                  <span className="ml-auto hidden items-center gap-1 text-[11px] text-ink-600 2xl:flex">
+                    <kbd>↑</kbd>
+                    <kbd>↓</kbd> move <kbd>Enter</kbd> preview <kbd>Ctrl</kbd>+<kbd>Enter</kbd> open <kbd>Tab</kbd> ask
+                  </span>
+                )}
               </div>
             ) : (
-              <div className="mt-3 flex items-center gap-1.5 text-xs text-ink-600">
-                <CornerDownLeft size={12} /> Enter to ask. Answers only use your files and cite them.
+              <div className="mt-3 flex items-center gap-1.5 text-xs text-ink-400">
+                <kbd>Enter</kbd> to ask. Answers only use your files and cite them.
               </div>
             )}
           </div>
-        </div>
+        </header>
 
         <div className="scroll-thin flex-1 overflow-y-auto">
           {empty ? (
@@ -386,7 +440,7 @@ export default function App() {
             showDups ? (
               <Duplicates onPick={setSelected} />
             ) : (
-              <Recent files={recent} onPick={setSelected} onExample={setQ}>
+              <Home files={recent} onPick={setSelected} onExample={setQ} onPicture={() => filePick.current?.click()}>
                 <Explore
                   refreshKey={`${status?.files}-${status?.visual?.pictures}`}
                   onCategory={(key, label) => {
@@ -395,16 +449,26 @@ export default function App() {
                   }}
                   onDuplicates={() => setShowDups(true)}
                 />
-              </Recent>
+              </Home>
             )
           ) : results.length === 0 ? (
-            <p className="mx-auto max-w-3xl px-8 py-10 text-ink-400">
-              {noFolders
-                ? 'No folders added yet, so there is nothing to search. Add a folder on the left first.'
-                : pasted
-                  ? 'No pictures look like that one yet. Picture search fills in as your images are indexed.'
-                  : `Nothing matches${q ? ` “${q}”` : ''}. Try describing it differently, or press Tab to ask instead.`}
-            </p>
+            <div className="mx-auto flex max-w-md animate-rise flex-col items-center px-8 py-20 text-center">
+              <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-ink-900 text-ink-400 ring-1 ring-ink-800">
+                <SearchX size={24} />
+              </span>
+              <p className="text-ink-300">
+                {noFolders
+                  ? 'No folders added yet, so there is nothing to search. Add a folder on the left first.'
+                  : pasted
+                    ? 'No pictures look like that one yet. Picture search fills in as your images are indexed.'
+                    : `Nothing matches${q ? ` “${q}”` : ''}.`}
+              </p>
+              {!noFolders && !pasted && (
+                <p className="mt-1 text-sm text-ink-600">
+                  Try describing it differently, or press <kbd>Tab</kbd> to ask instead.
+                </p>
+              )}
+            </div>
           ) : understood?.kind === 'image' ||
             results.filter((r) => r.kind === 'image').length >= results.length * 0.6 ? (
             <PhotoGrid
@@ -416,59 +480,65 @@ export default function App() {
               }}
             />
           ) : (
-            <ul className="mx-auto max-w-3xl px-6 py-4">
-              {results.map((r, i) => (
-                <li key={r.file_id} id={`r-${i}`}>
-                  <button
-                    onClick={() => {
-                      setCursor(i)
-                      setSelected(r.file_id)
-                    }}
-                    onDoubleClick={() => api.open(r.file_id)}
-                    className={`flex w-full gap-3.5 rounded-xl px-3 py-3 text-left ${
-                      i === cursor ? 'bg-ink-850 ring-1 ring-ink-700' : 'hover:bg-ink-900'
-                    } ${selected === r.file_id ? 'ring-brand/40' : ''}`}
-                  >
-                    {r.kind === 'image' ? (
-                      <img
-                        src={api.thumbUrl(r.file_id)}
-                        alt=""
-                        loading="lazy"
-                        className="h-12 w-12 shrink-0 rounded-lg border border-ink-800 object-cover"
-                      />
-                    ) : (
-                      <KindIcon kind={r.kind} />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2">
-                        <span className="truncate font-medium">{r.name}</span>
-                        {r.page && <span className="shrink-0 text-xs text-ink-400">p. {r.page}</span>}
-                        <span className="ml-auto shrink-0 text-xs text-ink-600">{fmtAgo(r.mtime)}</span>
-                      </div>
-                      <div className="truncate text-xs text-ink-600">{shortPath(r.path)}</div>
-                      {r.snippet && (
-                        <p
-                          className="mt-1.5 line-clamp-2 text-sm text-ink-300"
-                          dangerouslySetInnerHTML={{ __html: r.snippet }}
-                        />
+            <div className="mx-auto max-w-3xl px-6 py-5">
+              <ResultCount n={results.length} />
+              <ul className="space-y-1">
+                {results.map((r, i) => (
+                  <li key={r.file_id} id={`r-${i}`} className="animate-rise" style={{ animationDelay: `${Math.min(i, 12) * 25}ms` }}>
+                    <button
+                      onClick={() => {
+                        setCursor(i)
+                        setSelected(r.file_id)
+                      }}
+                      onDoubleClick={() => api.open(r.file_id)}
+                      className={`group relative flex w-full gap-4 rounded-2xl border px-4 py-3.5 text-left transition ${
+                        i === cursor
+                          ? 'border-ink-700 bg-ink-900 shadow-[0_10px_30px_-18px_rgba(0,0,0,0.9)]'
+                          : 'border-transparent hover:border-ink-800 hover:bg-ink-900/60'
+                      }`}
+                    >
+                      {i === cursor && (
+                        <span className="absolute top-4 bottom-4 left-0 w-[3px] rounded-full bg-gradient-to-b from-brand to-brand-2" />
                       )}
-                      <div className="mt-1.5 flex gap-1.5">
-                        {r.matched_by.map((m) => (
-                          <span
-                            key={m}
-                            className={`rounded px-1.5 py-px text-[10px] font-medium tracking-wide uppercase ${
-                              m === 'keyword' ? 'bg-ink-800 text-ink-400' : 'bg-brand/10 text-brand'
-                            }`}
-                          >
-                            {MATCH_LABEL[m]}
-                          </span>
-                        ))}
+                      {r.kind === 'image' ? (
+                        <img
+                          src={api.thumbUrl(r.file_id)}
+                          alt=""
+                          loading="lazy"
+                          className="h-14 w-14 shrink-0 rounded-xl border border-ink-800 object-cover"
+                        />
+                      ) : (
+                        <KindIcon kind={r.kind} />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline gap-2">
+                          <span className="truncate font-medium text-ink-100">{r.name}</span>
+                          {r.page && (
+                            <span className="shrink-0 rounded bg-ink-800 px-1.5 text-[11px] text-ink-300">p. {r.page}</span>
+                          )}
+                          <span className="ml-auto shrink-0 text-xs text-ink-600">{fmtAgo(r.mtime)}</span>
+                        </div>
+                        <div className="truncate text-xs text-ink-600">{shortPath(r.path)}</div>
+                        {r.snippet && (
+                          <p
+                            className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-ink-300"
+                            dangerouslySetInnerHTML={{ __html: r.snippet }}
+                          />
+                        )}
+                        <div className="mt-2 flex gap-3">
+                          {r.matched_by.map((m) => (
+                            <span key={m} className="inline-flex items-center gap-1.5 text-[11px] text-ink-400">
+                              <span className={`h-1.5 w-1.5 rounded-full ${MATCH_DOT[m]}`} />
+                              {MATCH_LABEL[m]}
+                            </span>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
       </main>
@@ -485,9 +555,37 @@ export default function App() {
   )
 }
 
+function Greeting({ status }: { status: Status | null }) {
+  const h = new Date().getHours()
+  const hello = h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+  const pics = status?.visual?.pictures ?? 0
+  return (
+    <div className="mb-7 animate-rise text-center">
+      <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-[2.6rem] sm:leading-tight">
+        {hello}.
+        <br />
+        <span className="text-gradient">What are you looking for?</span>
+      </h1>
+      <p className="mt-3 text-[15px] text-ink-400">
+        {status
+          ? `${status.files.toLocaleString()} files${pics ? `, including ${pics.toLocaleString()} pictures,` : ''} ready to search by words, meaning, or how they look.`
+          : 'Waking up…'}
+      </p>
+    </div>
+  )
+}
+
+function ResultCount({ n }: { n: number }) {
+  return (
+    <p className="mb-3 px-1 text-xs text-ink-600">
+      {n} {n === 1 ? 'result' : 'results'}, best match first
+    </p>
+  )
+}
+
 function Chip({ icon, children, onClear }: { icon: React.ReactNode; children: React.ReactNode; onClear?: () => void }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-brand/10 px-2.5 py-1 text-brand">
+    <span className="inline-flex animate-rise items-center gap-1.5 rounded-full bg-brand/10 px-2.5 py-1 text-brand ring-1 ring-brand/25">
       {icon}
       {children}
       {onClear && (
@@ -501,70 +599,82 @@ function Chip({ icon, children, onClear }: { icon: React.ReactNode; children: Re
 
 /** Picture-heavy results as a gallery instead of a list. */
 function PhotoGrid({ results, cursor, onPick }: { results: Result[]; cursor: number; onPick: (i: number) => void }) {
+  const mixed = !results.every((x) => x.matched_by.includes('looks'))
   return (
-    <ul className="mx-auto grid max-w-6xl grid-cols-2 gap-2 px-6 py-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-      {results.map((r, i) => (
-        <li key={r.file_id} id={`r-${i}`}>
-          <button
-            onClick={() => onPick(i)}
-            onDoubleClick={() => api.open(r.file_id)}
-            className={`group relative block aspect-[4/3] w-full overflow-hidden rounded-xl border bg-ink-900 ${
-              i === cursor ? 'border-brand/70 ring-2 ring-brand/30' : 'border-ink-800 hover:border-ink-600'
-            }`}
-          >
-            {r.kind === 'image' ? (
-              <img
-                src={api.thumbUrl(r.file_id)}
-                alt={r.name}
-                loading="lazy"
-                className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-              />
-            ) : (
-              <span className="flex h-full items-center justify-center">
-                <KindIcon kind={r.kind} />
+    <div className="mx-auto max-w-6xl px-6 py-5">
+      <ResultCount n={results.length} />
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+        {results.map((r, i) => (
+          <li key={r.file_id} id={`r-${i}`} className="animate-rise" style={{ animationDelay: `${Math.min(i, 15) * 20}ms` }}>
+            <button
+              onClick={() => onPick(i)}
+              onDoubleClick={() => api.open(r.file_id)}
+              className={`group relative block aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-900 ring-1 transition ${
+                i === cursor ? 'ring-2 ring-brand/70' : 'ring-ink-800 hover:ring-ink-600'
+              }`}
+            >
+              {r.kind === 'image' ? (
+                <img
+                  src={api.thumbUrl(r.file_id)}
+                  alt={r.name}
+                  loading="lazy"
+                  className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
+                />
+              ) : (
+                <span className="flex h-full flex-col items-center justify-center gap-2 px-3">
+                  <KindIcon kind={r.kind} />
+                  <span className="w-full truncate text-center text-xs text-ink-300">{r.name}</span>
+                </span>
+              )}
+              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-3 pt-8 pb-2.5 text-left opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+                <span className="block truncate text-xs font-medium text-white">{r.name}</span>
+                <span className="block text-[11px] text-white/70">{fmtAgo(r.mtime)}</span>
               </span>
-            )}
-            <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-2.5 pt-6 pb-2 text-left opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
-              <span className="block truncate text-xs font-medium text-white">{r.name}</span>
-              <span className="block text-[11px] text-white/70">{fmtAgo(r.mtime)}</span>
-            </span>
-            {r.matched_by.includes('looks') && !results.every((x) => x.matched_by.includes('looks')) && (
-              <span className="absolute top-2 left-2 rounded bg-black/60 px-1.5 py-px text-[10px] font-medium tracking-wide text-brand uppercase backdrop-blur">
-                looks like it
-              </span>
-            )}
-          </button>
-        </li>
-      ))}
-    </ul>
+              {r.matched_by.includes('looks') && mixed && (
+                <span className="absolute top-2 left-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-brand backdrop-blur">
+                  looks like it
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
 function Welcome() {
   return (
-    <div className="mx-auto max-w-xl px-8 py-16 text-center">
-      <h1 className="text-2xl font-semibold tracking-tight">Find anything on your PC by describing it</h1>
-      <p className="mt-3 text-ink-400">
+    <div className="mx-auto max-w-xl animate-rise px-8 py-20 text-center">
+      <span className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-brand to-brand-2 text-ink-950 shadow-[0_10px_40px_-10px] shadow-brand/50">
+        <FolderPlus size={28} />
+      </span>
+      <h1 className="text-3xl font-semibold tracking-tight">
+        Find anything on your PC <span className="text-gradient">by describing it</span>
+      </h1>
+      <p className="mt-4 leading-relaxed text-ink-400">
         Add a folder on the left. Second Brain reads your notes, PDFs, Word files, code and screenshots, and keeps up as
-        they change. You can then search by meaning, not just exact words, or ask questions and get answers that cite
-        your files.
+        they change. Then search by meaning, not just exact words, or ask questions and get answers that cite your files.
       </p>
-      <p className="mt-6 text-sm text-ink-600">Everything is indexed on this machine. Nothing is uploaded.</p>
+      <p className="mt-6 inline-flex items-center gap-2 rounded-full bg-ink-900 px-3 py-1.5 text-xs text-ink-400 ring-1 ring-ink-800">
+        <ShieldCheck size={13} className="text-brand" /> Everything stays on this machine. Nothing is uploaded.
+      </p>
     </div>
   )
 }
 
 function Hints({ onPick }: { onPick: (t: string) => void }) {
   return (
-    <div className="mx-auto max-w-3xl px-8 py-8">
+    <div className="mx-auto max-w-3xl animate-rise px-8 py-8">
       <p className="mb-3 text-sm text-ink-400">Ask something your files can answer, for example:</p>
-      <div className="flex flex-wrap gap-2">
+      <div className="grid gap-2 sm:grid-cols-3">
         {['What did I write about binary search trees?', 'When is my rent due?', 'Which projects used FastAPI?'].map((t) => (
           <button
             key={t}
             onClick={() => onPick(t)}
-            className="rounded-full border border-ink-700 px-3 py-1.5 text-sm text-ink-300 hover:border-brand/50 hover:text-ink-100"
+            className="flex items-start gap-2.5 rounded-2xl border border-ink-800 bg-ink-900/60 p-3.5 text-left text-sm text-ink-300 transition hover:-translate-y-0.5 hover:border-brand-2/40 hover:text-ink-100"
           >
+            <MessageCircleQuestion size={16} className="mt-0.5 shrink-0 text-brand-2" />
             {t}
           </button>
         ))}
@@ -573,49 +683,67 @@ function Hints({ onPick }: { onPick: (t: string) => void }) {
   )
 }
 
-function Recent({
+function Home({
   files,
   onPick,
   onExample,
+  onPicture,
   children,
 }: {
   files: RecentFile[]
   onPick: (id: number) => void
   onExample: (t: string) => void
+  onPicture: () => void
   children?: React.ReactNode
 }) {
   return (
-    <div className="mx-auto max-w-5xl px-8 py-6">
-      <div className="mb-6 flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-ink-400">Try:</span>
-        {EXAMPLES.map((t) => (
+    <div className="mx-auto max-w-5xl px-8 pb-10">
+      <div className="mb-10 grid animate-rise grid-cols-2 gap-2.5 lg:grid-cols-4">
+        {EXAMPLES.map(({ text, Icon, tint }) => (
           <button
-            key={t}
-            onClick={() => onExample(t)}
-            className="rounded-full border border-ink-700 px-3 py-1 text-ink-300 hover:border-brand/50 hover:text-ink-100"
+            key={text}
+            onClick={() => onExample(text)}
+            className="group flex items-center gap-3 rounded-2xl border border-ink-800 bg-ink-900/50 px-3.5 py-3 text-left text-sm text-ink-300 transition hover:-translate-y-0.5 hover:border-ink-700 hover:bg-ink-900 hover:text-ink-100"
           >
-            {t}
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${tint}`}>
+              <Icon size={15} />
+            </span>
+            <span className="line-clamp-2">{text}</span>
           </button>
         ))}
+        <button
+          onClick={onPicture}
+          className="group flex items-center gap-3 rounded-2xl border border-dashed border-brand/30 bg-brand/5 px-3.5 py-3 text-left text-sm text-ink-300 transition hover:-translate-y-0.5 hover:border-brand/60 hover:text-ink-100"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand/15 text-brand">
+            <ImagePlus size={15} />
+          </span>
+          <span>
+            Search with a picture
+            <span className="block text-xs text-ink-600">paste, drop or pick one</span>
+          </span>
+        </button>
       </div>
+
       {children}
+
       {files.length > 0 && (
-        <>
-          <h3 className="mb-2 text-[11px] font-medium tracking-wider text-ink-400 uppercase">Recently changed</h3>
-          <ul className="grid grid-cols-1 gap-1 md:grid-cols-2">
+        <section>
+          <SectionHead icon={<Clock size={13} />}>Recently changed</SectionHead>
+          <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
             {files.map((f) => (
               <li key={f.file_id}>
                 <button
                   onClick={() => onPick(f.file_id)}
-                  className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-ink-900"
+                  className="flex w-full items-center gap-3 rounded-xl border border-transparent px-2.5 py-2 text-left transition hover:border-ink-800 hover:bg-ink-900/70"
                 >
                   {f.kind === 'image' ? (
-                    <img src={api.thumbUrl(f.file_id)} alt="" loading="lazy" className="h-7 w-7 rounded-md object-cover" />
+                    <img src={api.thumbUrl(f.file_id)} alt="" loading="lazy" className="h-9 w-9 rounded-lg object-cover" />
                   ) : (
-                    <KindIcon kind={f.kind} size="sm" />
+                    <KindIcon kind={f.kind} />
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">{f.name}</span>
+                    <span className="block truncate text-sm text-ink-100">{f.name}</span>
                     <span className="block truncate text-xs text-ink-600">
                       {fmtAgo(f.mtime)} · {shortPath(f.path)}
                     </span>
@@ -624,7 +752,7 @@ function Recent({
               </li>
             ))}
           </ul>
-        </>
+        </section>
       )}
     </div>
   )

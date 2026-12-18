@@ -347,4 +347,5 @@ if FRONTEND.is_dir():
         candidate = FRONTEND / full_path
         if full_path and candidate.is_file():
             return FileResponse(candidate)
-        return FileResponse(FRONTEND / "index.html")
+        # no-cache so a rebuilt frontend shows up without a hard refresh
+        return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
